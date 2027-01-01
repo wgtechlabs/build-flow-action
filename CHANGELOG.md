@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 
+## [1.1.0] - 2027-01-01
+
+### Added
+
+- add optional docs flow orchestration
+
+### Changed
+
+- allow docs job to inherit caller scopes
+- use local app workflow in container wrapper
+- validate docs on trusted dev dispatch
+- permit safe feature branch merge fixture dispatch
+- serialize docs merge integration fixture
+- isolate disabled docs compatibility fixture
+- isolate docs workflow integration fixtures
+- align docs scopes with opt-in calls
+- harden docs workflow integration
+
 ## [1.0.3] - 2026-11-11
 
 ### Changed
