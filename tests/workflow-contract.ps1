@@ -180,19 +180,19 @@ foreach ($flow in $contracts.Keys) {
 
 $wrapper = Get-Content -Raw (Join-Path $root '.github/workflows/container.yml')
 foreach ($required in @(
-  'uses: wgtechlabs/build-flow-action/.github/workflows/app.yml@v1',
+  'uses: ./.github/workflows/app.yml',
   'secrets: inherit',
   'enable-container: true',
-  'value: ${{ jobs.container-flow.outputs.container-artifact-published }}',
-  'contents: write',
-  'packages: write',
-  'pull-requests: write',
-  'security-events: write',
-  'actions: read'
+  'value: ${{ jobs.container-flow.outputs.container-artifact-published }}'
 )) {
   if ($wrapper -notmatch [regex]::Escape($required)) {
     throw "container.yml must delegate orchestration to app.yml with $required"
   }
+}
+
+$containerJobs = ($wrapper -split '(?m)^jobs:\r?$', 2)[1]
+if ($containerJobs -match '(?m)^    permissions:') {
+  throw 'container.yml must inherit the caller permissions so opt-in docs permissions can pass through'
 }
 
 foreach ($forbidden in @('concurrency:', 'wgtechlabs/release-build-flow-action@', 'wgtechlabs/container-build-flow-action@')) {

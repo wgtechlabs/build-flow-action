@@ -248,18 +248,9 @@ on:
         description: Whether every configured container image published to at least one registry
         value: ${{ jobs.container-flow.outputs.container-artifact-published }}
 
-permissions:
-  contents: read
-
 jobs:
   container-flow:
-    permissions:
-      contents: write
-      packages: write
-      pull-requests: write
-      security-events: write
-      actions: read
-    uses: wgtechlabs/build-flow-action/.github/workflows/app.yml@v1
+    uses: ./.github/workflows/app.yml
     secrets: inherit
     with:
       enable-container: true
