@@ -40,6 +40,8 @@ class DocsOrchestration(unittest.TestCase):
         self.assertIn("docs-mode=merge requires docs-site-build-command", section)
         self.assertIn("did not create docs-site-output-dir", section)
         self.assertIn("wgtechlabs/docs-build-flow-action@6fbd33d0579a08ddedfddfed2da2843c75d659e2 # v0.2.1", section)
+        self.assertIn("Expected exactly one final github-pages artifact", section)
+        self.assertIn("cmp \"$file\"", section)
 
     def test_merge_artifact_preserves_landing_content_and_contains_docs_outputs(self):
         landing = {
@@ -76,9 +78,12 @@ class DocsOrchestration(unittest.TestCase):
 
     def test_deployment_and_release_gates_are_closed_by_default(self):
         deploy = job_section(DOCS, "deploy")
-        self.assertIn("github.ref == 'refs/heads/main'", deploy)
+        self.assertIn("inputs.main-branch", deploy)
         self.assertIn("github.event_name == 'push'", deploy)
         self.assertIn("github.event_name == 'workflow_dispatch'", deploy)
+        self.assertIn("inputs.main-branch", deploy)
+        self.assertIn("github.event_name != 'pull_request'", job_section(DOCS, "not-applicable"))
+        self.assertNotIn("github.event_name == 'release'", job_section(DOCS, "build"))
         self.assertIn("pages: write", deploy)
         self.assertIn("id-token: write", deploy)
         for workflow, names in ((APP, ("package", "container", "source-finalize", "release")),
@@ -90,12 +95,29 @@ class DocsOrchestration(unittest.TestCase):
         self.assertIn("(inputs.enable-package || inputs.enable-container)", job_section(APP, "release"))
         self.assertIn("needs.package.outputs.all-selected-registries-published == 'true'", job_section(PACKAGE, "release"))
 
+    def test_actions_fixture_calls_the_orchestration_entrypoint_in_both_modes(self):
+        workflow_tests = (ROOT / ".github/workflows/test.yml").read_text()
+        for job_name, mode in (("docs-standalone", "standalone"), ("docs-merge", "merge")):
+            with self.subTest(job=job_name):
+                section = job_section(workflow_tests, job_name)
+                self.assertIn("uses: ./.github/workflows/app.yml", section)
+                self.assertIn("enable-docs: true", section)
+                self.assertIn(f"docs-mode: {mode}", section)
+                self.assertIn("tests/fixtures/mdd", section)
+        disabled = job_section(workflow_tests, "docs-disabled-backcompat")
+        self.assertIn("enable-docs: false", disabled)
+        self.assertIn("contents: read", disabled)
+        self.assertNotIn("pages: write", disabled)
+        self.assertNotIn("id-token: write", disabled)
+
     def test_fork_validation_has_read_only_permission_and_no_deploy_path(self):
         fork = job_section(DOCS, "fork-validation")
         self.assertIn("contents: read", fork)
         self.assertNotIn("actions: write", fork)
         self.assertNotIn("pages: write", fork)
         self.assertIn("head.repo.full_name != github.repository", fork)
+        self.assertIn("docs-build-flow-action", fork)
+        self.assertIn("wgtechlabs/mdd:$MDD_VERSION", fork)
 
 
 if __name__ == "__main__":

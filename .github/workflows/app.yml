@@ -951,13 +951,8 @@ jobs:
 
   docs:
     name: Docs build and deployment
-    if: ${{ inputs.enable-docs }}
+    if: ${{ !cancelled() && inputs.enable-docs && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) }}
     needs: [context, ci-gate, codeql]
-    permissions:
-      contents: read
-      actions: write
-      pages: write
-      id-token: write
     uses: ./.github/workflows/docs.yml
     with:
       docs-mode: ${{ inputs.docs-mode }}
@@ -967,6 +962,8 @@ jobs:
       docs-mdd-version: ${{ inputs.docs-mdd-version }}
       docs-site-build-command: ${{ inputs.docs-site-build-command }}
       docs-site-output-dir: ${{ inputs.docs-site-output-dir }}
+      main-branch: ${{ inputs.main-branch }}
+      dev-branch: ${{ inputs.dev-branch }}
 
   version-plan:
     name: Plan release version

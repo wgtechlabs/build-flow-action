@@ -38,6 +38,16 @@ on:
         required: false
         type: string
         default: site
+      main-branch:
+        description: Main branch name used for Pages deployment eligibility
+        required: false
+        type: string
+        default: main
+      dev-branch:
+        description: Development branch name used for docs validation eligibility
+        required: false
+        type: string
+        default: dev
 
 permissions:
   contents: read
@@ -49,7 +59,7 @@ concurrency:
 jobs:
   build:
     name: Build and validate docs
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.main-branch)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -60,7 +70,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build existing Pages site
-        if: ${{ inputs.docs-mode == 'merge' }}
+        if: ${{ inputs.docs-mode == 'merge' || (inputs.docs-mode == 'auto' && inputs.docs-site-build-command != '') }}
         shell: bash
         env:
           BUILD_COMMAND: ${{ inputs.docs-site-build-command }}
@@ -78,12 +88,14 @@ jobs:
           fi
 
       - name: Upload existing Pages site
-        if: ${{ inputs.docs-mode == 'merge' }}
+        id: landing
+        if: ${{ inputs.docs-mode == 'merge' || (inputs.docs-mode == 'auto' && inputs.docs-site-build-command != '') }}
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: ${{ inputs.docs-site-output-dir }}
 
       - name: Build MDD docs
+        id: docs
         uses: wgtechlabs/docs-build-flow-action@6fbd33d0579a08ddedfddfed2da2843c75d659e2 # v0.2.1
         with:
           mode: ${{ inputs.docs-mode }}
@@ -91,6 +103,50 @@ jobs:
           docs-path: ${{ inputs.docs-path }}
           base-path: ${{ inputs.docs-base-path }}
           mdd-version: ${{ inputs.docs-mdd-version }}
+
+      - name: Verify Pages artifact output
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.docs.outputs.mode }}
+          DOCS_PATH: ${{ steps.docs.outputs.docs-path }}
+          SITE_DIR: ${{ inputs.docs-site-output-dir }}
+          LANDING_ARTIFACT_ID: ${{ steps.landing.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          artifact_id=""
+          artifact_count=0
+          for attempt in {1..10}; do
+            response=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              "$api/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100")
+            artifact_count=$(jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length' <<< "$response")
+            artifact_id=$(jq -r --arg landing "$LANDING_ARTIFACT_ID" --arg mode "$MODE" \
+              '[.artifacts[] | select(.name == "github-pages" and .expired == false) |
+                select($mode != "workflow" or (.id | tostring) != $landing)] |
+                sort_by(.created_at) | last | if . == null then "" else .id end' <<< "$response")
+            if [[ "$artifact_id" =~ ^[0-9]+$ && "$artifact_count" == "1" ]]; then break; fi
+            sleep 2
+          done
+          if [[ ! "$artifact_id" =~ ^[0-9]+$ || "$artifact_count" != "1" ]]; then
+            echo "::error::Expected exactly one final github-pages artifact; found $artifact_count."
+            exit 1
+          fi
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "$api/actions/artifacts/$artifact_id/zip" -o "$RUNNER_TEMP/pages.zip"
+          mkdir "$RUNNER_TEMP/pages-artifact" "$RUNNER_TEMP/pages-site"
+          unzip -q "$RUNNER_TEMP/pages.zip" -d "$RUNNER_TEMP/pages-artifact"
+          tar -xf "$RUNNER_TEMP/pages-artifact/artifact.tar" -C "$RUNNER_TEMP/pages-site"
+          docs_root="$RUNNER_TEMP/pages-site"
+          if [[ "$MODE" == "workflow" ]]; then
+            docs_root="$docs_root/$DOCS_PATH"
+            while IFS= read -r -d '' file; do
+              cmp "$file" "$RUNNER_TEMP/pages-site/${file#"$SITE_DIR"/}"
+            done < <(find "$SITE_DIR" -type f -print0)
+          fi
+          test -s "$docs_root/index.html"
+          test -s "$docs_root/_mdd/search-index.json"
+          test -s "$docs_root/llms.txt"
 
   fork-validation:
     name: Validate docs safely for fork PR
@@ -102,13 +158,51 @@ jobs:
       - name: Checkout PR source
         uses: actions/checkout@v4
 
-      - name: Validate docs workflow contract and merge fixture
-        run: python3 tests/docs-fixture-e2e.py
+      - name: Checkout pinned docs build primitive source
+        uses: actions/checkout@v4
+        with:
+          repository: wgtechlabs/docs-build-flow-action
+          ref: 6fbd33d0579a08ddedfddfed2da2843c75d659e2
+          path: docs-build-flow-action
+
+      - name: Build and validate docs without Actions artifact writes
+        env:
+          MDD_VERSION: ${{ inputs.docs-mdd-version }}
+          SOURCE_DIR: ${{ inputs.docs-source-dir }}
+          BASE_PATH: ${{ inputs.docs-base-path || format('/{0}/{1}/', github.event.repository.name, inputs.docs-path) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/docs-e2e"
+          mkdir -p "$output"
+          docker run --rm --user "$(id -u):$(id -g)" --entrypoint node \
+            -e HOME=/tmp \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -v "$output:/mdd-work" \
+            -v "$GITHUB_WORKSPACE/docs-build-flow-action/scripts/mdd-build.mjs:/opt/mdd-build.mjs:ro" \
+            -e MDD_PROJECT_DIR=/workspace \
+            -e "MDD_DOCS_DIR=$SOURCE_DIR" \
+            -e MDD_OUTPUT_DIR=/mdd-work/site \
+            -e "MDD_BASE_PATH=$BASE_PATH" \
+            -e "MDD_SOURCE_SHA=$GITHUB_SHA" \
+            "wgtechlabs/mdd:$MDD_VERSION" /opt/mdd-build.mjs
+          test -s "$output/site/index.html"
+          test -s "$output/site/_mdd/search-index.json"
+          test -s "$output/site/llms.txt"
+
+  not-applicable:
+    name: Skip docs on unsupported events
+    if: ${{ github.event_name != 'pull_request' && !(github.event_name == 'push' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) && !(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.main-branch)) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: echo "Docs are not configured to run for this event or ref."
 
   deploy:
     name: Deploy docs to GitHub Pages
     needs: [build]
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ github.ref == format('refs/heads/{0}', inputs.main-branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
