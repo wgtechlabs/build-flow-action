@@ -49,9 +49,6 @@ on:
         type: string
         default: dev
 
-permissions:
-  contents: read
-
 concurrency:
   group: build-flow-pages-${{ github.repository }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'production' }}
   cancel-in-progress: false
@@ -61,10 +58,6 @@ jobs:
     name: Build and validate docs
     if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.main-branch)) }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: read
-      actions: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -204,9 +197,6 @@ jobs:
     needs: [build]
     if: ${{ github.ref == format('refs/heads/{0}', inputs.main-branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}

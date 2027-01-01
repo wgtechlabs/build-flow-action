@@ -84,8 +84,9 @@ class DocsOrchestration(unittest.TestCase):
         self.assertIn("inputs.main-branch", deploy)
         self.assertIn("github.event_name != 'pull_request'", job_section(DOCS, "not-applicable"))
         self.assertNotIn("github.event_name == 'release'", job_section(DOCS, "build"))
-        self.assertIn("pages: write", deploy)
-        self.assertIn("id-token: write", deploy)
+        self.assertNotIn("permissions:", deploy)
+        build = job_section(DOCS, "build")
+        self.assertNotIn("permissions:", build)
         for workflow, names in ((APP, ("package", "container", "source-finalize", "release")),
                                 (PACKAGE, ("package", "source-finalize", "release"))):
             for name in names:
@@ -109,6 +110,11 @@ class DocsOrchestration(unittest.TestCase):
         self.assertIn("contents: read", disabled)
         self.assertNotIn("pages: write", disabled)
         self.assertNotIn("id-token: write", disabled)
+        for mode in ("docs-standalone", "docs-merge"):
+            section = job_section(workflow_tests, mode)
+            self.assertIn("actions: write", section)
+            self.assertIn("pages: write", section)
+            self.assertIn("id-token: write", section)
 
     def test_fork_validation_has_read_only_permission_and_no_deploy_path(self):
         fork = job_section(DOCS, "fork-validation")

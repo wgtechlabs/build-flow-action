@@ -153,6 +153,8 @@ See [docs-only](examples/docs-only.yml) and [existing Pages merge](examples/docs
 
 Set repository **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The main deployment job uses the `github-pages` environment; configure required reviewers there if deployment approval is needed.
 
+Only callers that set `enable-docs: true` need to grant `actions: write`, `pages: write`, and `id-token: write` on the reusable workflow call. `pages: write` covers the primitive's Pages settings read. Keep those grants on a dedicated docs workflow call, as in the examples; existing callers with docs disabled need no new scopes.
+
 Fork pull requests use a read-only validation route because the docs primitive must write the Pages artifact to merge or publish. The fork route runs workflow contract and merge-fixture checks without `actions: write`, `pages: write`, or an OIDC token. No fork PR can deploy.
 
 ### Multiple Images, One Release
