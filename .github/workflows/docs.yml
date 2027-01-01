@@ -56,7 +56,7 @@ concurrency:
 jobs:
   build:
     name: Build and validate docs
-    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.main-branch)) }}
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) || (github.event_name == 'workflow_dispatch' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -185,7 +185,7 @@ jobs:
 
   not-applicable:
     name: Skip docs on unsupported events
-    if: ${{ github.event_name != 'pull_request' && !(github.event_name == 'push' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) && !(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.main-branch)) }}
+    if: ${{ github.event_name != 'pull_request' && !(github.event_name == 'push' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) && !(github.event_name == 'workflow_dispatch' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

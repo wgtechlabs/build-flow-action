@@ -129,7 +129,7 @@ jobs:
 
 ### Docs Only
 
-Enable docs explicitly. Standalone mode publishes the generated docs as the whole Pages site. Pull requests and dev pushes validate docs but never deploy. Main pushes and trusted manual runs on main deploy through the `github-pages` environment.
+Enable docs explicitly. Standalone mode publishes the generated docs as the whole Pages site. Pull requests, dev pushes, and manual runs on the configured dev branch validate docs but never deploy. Main pushes and trusted manual runs on main deploy through the `github-pages` environment.
 
 ```yaml
 jobs:

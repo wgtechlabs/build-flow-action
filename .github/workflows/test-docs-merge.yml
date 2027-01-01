@@ -29,6 +29,7 @@ jobs:
       ci-profile: custom
       ci-test-command: python3 tests/docs-fixture-e2e.py
       docs-mode: merge
+      dev-branch: feature/docs-orchestration
       docs-path: docs-e2e
       docs-base-path: /build-flow-action/docs-e2e/
       docs-site-build-command: mkdir -p site/assets && printf 'fixture landing\n' > site/index.html && printf 'fixture asset\n' > site/assets/site.css

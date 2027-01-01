@@ -77,6 +77,8 @@ class DocsOrchestration(unittest.TestCase):
                 self.assertEqual((extracted / relative).read_bytes(), data)
 
     def test_deployment_and_release_gates_are_closed_by_default(self):
+        build = job_section(DOCS, "build")
+        self.assertIn("github.event_name == 'workflow_dispatch' && (github.ref == format('refs/heads/{0}', inputs.main-branch) || github.ref == format('refs/heads/{0}', inputs.dev-branch))", build)
         deploy = job_section(DOCS, "deploy")
         self.assertIn("inputs.main-branch", deploy)
         self.assertIn("github.event_name == 'push'", deploy)
@@ -85,7 +87,6 @@ class DocsOrchestration(unittest.TestCase):
         self.assertIn("github.event_name != 'pull_request'", job_section(DOCS, "not-applicable"))
         self.assertNotIn("github.event_name == 'release'", job_section(DOCS, "build"))
         self.assertNotIn("permissions:", deploy)
-        build = job_section(DOCS, "build")
         self.assertNotIn("permissions:", build)
         for workflow, names in ((APP, ("package", "container", "source-finalize", "release")),
                                 (PACKAGE, ("package", "source-finalize", "release"))):
@@ -109,6 +110,8 @@ class DocsOrchestration(unittest.TestCase):
                 self.assertIn("enable-docs: true", section)
                 self.assertIn(f"docs-mode: {mode}", section)
                 self.assertIn("tests/fixtures/mdd", section)
+                if mode == "merge":
+                    self.assertIn("dev-branch: feature/docs-orchestration", section)
                 for scope in ("contents: write", "packages: write", "pull-requests: write",
                               "security-events: write", "actions: write", "pages: write", "id-token: write"):
                     self.assertIn(scope, section)
