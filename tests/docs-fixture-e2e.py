@@ -97,7 +97,6 @@ class DocsOrchestration(unittest.TestCase):
         self.assertIn("needs.package.outputs.all-selected-registries-published == 'true'", job_section(PACKAGE, "release"))
 
     def test_actions_fixture_calls_the_orchestration_entrypoint_in_both_modes(self):
-        workflow_tests = (ROOT / ".github/workflows/test.yml").read_text()
         for file_name, workflow_name, mode in (
             ("test-docs-standalone.yml", "Docs standalone integration", "standalone"),
             ("test-docs-merge.yml", "Docs merge integration", "merge"),
@@ -113,7 +112,8 @@ class DocsOrchestration(unittest.TestCase):
                 for scope in ("contents: write", "packages: write", "pull-requests: write",
                               "security-events: write", "actions: write", "pages: write", "id-token: write"):
                     self.assertIn(scope, section)
-        disabled = job_section(workflow_tests, "docs-disabled-backcompat")
+        disabled_workflow = (ROOT / ".github/workflows/test-docs-disabled.yml").read_text()
+        disabled = job_section(disabled_workflow, "docs-disabled")
         self.assertIn("enable-docs: false", disabled)
         for baseline in ("contents: write", "packages: write", "pull-requests: write",
                          "security-events: write", "actions: read"):

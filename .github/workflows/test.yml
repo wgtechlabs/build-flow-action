@@ -22,26 +22,6 @@ jobs:
       - run: ./tests/workflow-contract.ps1
         shell: pwsh
 
-  docs-disabled-backcompat:
-    name: Docs disabled caller compatibility
-    needs: contracts
-    permissions:
-      contents: write
-      packages: write
-      pull-requests: write
-      security-events: write
-      actions: read
-    uses: ./.github/workflows/app.yml
-    with:
-      enable-package: false
-      enable-container: false
-      enable-release: false
-      enable-docs: false
-      enable-gitleaks: false
-      enable-codeql: false
-      ci-profile: custom
-      ci-test-command: python3 tests/docs-fixture-e2e.py
-
   builds:
     name: No-push build (${{ matrix.mode }})
     needs: contracts
