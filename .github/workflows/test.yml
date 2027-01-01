@@ -3,6 +3,8 @@ name: Workflow tests
 on:
   pull_request:
     branches: [dev, main]
+  push:
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
@@ -15,9 +17,52 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 tests/container-images.py
       - run: python3 tests/release-gates.py
+      - run: python3 tests/docs-fixture-e2e.py
       - run: node --test tests/package-auth.mjs
       - run: ./tests/workflow-contract.ps1
         shell: pwsh
+
+  docs-integration:
+    name: Docs primitive end-to-end fixture
+    needs: contracts
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build standalone docs fixture
+        uses: wgtechlabs/docs-build-flow-action@6fbd33d0579a08ddedfddfed2da2843c75d659e2 # v0.2.1
+        with:
+          mode: standalone
+          source-dir: tests/fixtures/mdd
+          base-path: /build-flow-action/docs-e2e/
+      - name: Verify uploaded Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          artifact_id=""
+          for attempt in {1..10}; do
+            artifact_id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              "$api/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
+              jq -r '.artifacts[] | select(.name == "github-pages" and .expired == false) | .id' | tail -n 1)
+            [[ "$artifact_id" =~ ^[0-9]+$ ]] && break
+            sleep 2
+          done
+          [[ "$artifact_id" =~ ^[0-9]+$ ]]
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "$api/actions/artifacts/$artifact_id/zip" -o pages.zip
+          mkdir pages-artifact
+          unzip -q pages.zip -d pages-artifact
+          mkdir pages-site
+          tar -xf pages-artifact/artifact.tar -C pages-site
+          test -s pages-site/index.html
+          test -s pages-site/_mdd/search-index.json
+          test -s pages-site/llms.txt
 
   builds:
     name: No-push build (${{ matrix.mode }})

@@ -1,0 +1,122 @@
+name: build-flow-docs
+
+on:
+  workflow_call:
+    inputs:
+      docs-mode:
+        description: Pages output mode (standalone, merge, or auto)
+        required: false
+        type: string
+        default: auto
+      docs-source-dir:
+        description: MDD source directory
+        required: false
+        type: string
+        default: mdd
+      docs-path:
+        description: Path where docs are published in merge mode
+        required: false
+        type: string
+        default: docs
+      docs-base-path:
+        description: Optional public docs URL prefix
+        required: false
+        type: string
+        default: ''
+      docs-mdd-version:
+        description: MDD image version
+        required: false
+        type: string
+        default: '0.3.3'
+      docs-site-build-command:
+        description: Optional command to build the existing Pages site before merging docs
+        required: false
+        type: string
+        default: ''
+      docs-site-output-dir:
+        description: Existing Pages site output directory for merge mode
+        required: false
+        type: string
+        default: site
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-flow-pages-${{ github.repository }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and validate docs
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+      actions: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build existing Pages site
+        if: ${{ inputs.docs-mode == 'merge' }}
+        shell: bash
+        env:
+          BUILD_COMMAND: ${{ inputs.docs-site-build-command }}
+          SITE_DIR: ${{ inputs.docs-site-output-dir }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BUILD_COMMAND" ]]; then
+            echo "::error::docs-mode=merge requires docs-site-build-command."
+            exit 1
+          fi
+          bash -euo pipefail -c "$BUILD_COMMAND"
+          if [[ ! -d "$SITE_DIR" ]]; then
+            echo "::error::The existing Pages build did not create docs-site-output-dir: $SITE_DIR"
+            exit 1
+          fi
+
+      - name: Upload existing Pages site
+        if: ${{ inputs.docs-mode == 'merge' }}
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: ${{ inputs.docs-site-output-dir }}
+
+      - name: Build MDD docs
+        uses: wgtechlabs/docs-build-flow-action@6fbd33d0579a08ddedfddfed2da2843c75d659e2 # v0.2.1
+        with:
+          mode: ${{ inputs.docs-mode }}
+          source-dir: ${{ inputs.docs-source-dir }}
+          docs-path: ${{ inputs.docs-path }}
+          base-path: ${{ inputs.docs-base-path }}
+          mdd-version: ${{ inputs.docs-mdd-version }}
+
+  fork-validation:
+    name: Validate docs safely for fork PR
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PR source
+        uses: actions/checkout@v4
+
+      - name: Validate docs workflow contract and merge fixture
+        run: python3 tests/docs-fixture-e2e.py
+
+  deploy:
+    name: Deploy docs to GitHub Pages
+    needs: [build]
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy Pages
+        id: deploy
+        uses: actions/deploy-pages@v5.0.1

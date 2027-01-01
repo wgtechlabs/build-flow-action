@@ -18,6 +18,8 @@ WORKFLOWS = {
     for name in ("app.yml", "package.yml")
 }
 BASE = {
+    "inputs.enable-docs": False,
+    "needs.docs.result": "success",
     "inputs.enable-package": True,
     "inputs.enable-container": True,
     "inputs.enable-codeql": True,
@@ -257,6 +259,25 @@ class ReleaseGates(unittest.TestCase):
                 self.assertIn("steps.package.outputs." + output, section)
             self.assertIn("needs.version-plan.outputs.planned-packages-updated", section)
             self.assertIn("shell: python", section)
+
+    def test_enabled_docs_gate_blocks_artifacts_and_release_on_failure(self):
+        for name, workflow in WORKFLOWS.items():
+            targets = ("package", "release") if name == "package.yml" else ("package", "container", "release")
+            for target in targets:
+                with self.subTest(workflow=name, job=target):
+                    self.assertTrue(permits(workflow, target, **{
+                        "inputs.enable-docs": True,
+                        "needs.docs.result": "success",
+                    }))
+                    for result in ("failure", "cancelled", "skipped"):
+                        self.assertFalse(permits(workflow, target, **{
+                            "inputs.enable-docs": True,
+                            "needs.docs.result": result,
+                        }))
+                    self.assertTrue(permits(workflow, target, **{
+                        "inputs.enable-docs": False,
+                        "needs.docs.result": "skipped",
+                    }))
 
 
 if __name__ == "__main__":
