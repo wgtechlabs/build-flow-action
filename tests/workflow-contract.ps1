@@ -80,8 +80,9 @@ foreach ($flow in $contracts.Keys) {
   $path = Join-Path $root ".github/workflows/$flow"
   $content = Get-Content -Raw $path
 
-  # Only the package job inherits caller permissions, allowing token callers to
-  # omit id-token while OIDC callers explicitly grant it. Other jobs stay scoped.
+  # Package inherits caller permissions for optional OIDC. Docs also inherits
+  # caller permissions so the wrapper can pass through opt-in Pages grants.
+  # Every other job stays scoped.
   if ($content -match '(?m)^permissions:') {
     throw "$flow must preserve caller permission grants for its package job"
   }
@@ -89,7 +90,8 @@ foreach ($flow in $contracts.Keys) {
   foreach ($match in [regex]::Matches($jobSection, '(?ms)^  ([a-z][a-z-]+):\r?\n(.*?)(?=^  [a-z][a-z-]+:|\z)')) {
     $jobName = $match.Groups[1].Value
     $hasPermissions = $match.Groups[2].Value -match '(?m)^    permissions:'
-    if ($hasPermissions -eq ($jobName -eq 'package')) {
+    $inheritsCallerPermissions = $jobName -in @('package', 'docs')
+    if ($hasPermissions -eq $inheritsCallerPermissions) {
       throw "$flow job $jobName has an unexpected permission inheritance policy"
     }
   }
