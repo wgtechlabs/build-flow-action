@@ -8,6 +8,46 @@ on:
         required: false
         type: boolean
         default: true
+      enable-docs:
+        description: Enable docs build, validation, and main-branch Pages deployment
+        required: false
+        type: boolean
+        default: false
+      docs-mode:
+        description: Docs Pages mode (standalone, merge, or auto)
+        required: false
+        type: string
+        default: auto
+      docs-source-dir:
+        description: MDD source directory
+        required: false
+        type: string
+        default: mdd
+      docs-path:
+        description: Path where docs are published in merge mode
+        required: false
+        type: string
+        default: docs
+      docs-base-path:
+        description: Optional public docs URL prefix
+        required: false
+        type: string
+        default: ''
+      docs-mdd-version:
+        description: MDD image version
+        required: false
+        type: string
+        default: '0.3.3'
+      docs-site-build-command:
+        description: Command to build the existing Pages site before merge mode
+        required: false
+        type: string
+        default: ''
+      docs-site-output-dir:
+        description: Existing Pages site output directory for merge mode
+        required: false
+        type: string
+        default: site
       enable-gitleaks:
         description: Enable Gitleaks gate
         required: false
@@ -208,22 +248,21 @@ on:
         description: Whether every configured container image published to at least one registry
         value: ${{ jobs.container-flow.outputs.container-artifact-published }}
 
-permissions:
-  contents: read
-
 jobs:
   container-flow:
-    permissions:
-      contents: write
-      packages: write
-      pull-requests: write
-      security-events: write
-      actions: read
-    uses: wgtechlabs/build-flow-action/.github/workflows/app.yml@v1
+    uses: ./.github/workflows/app.yml
     secrets: inherit
     with:
       enable-container: true
       enable-release: ${{ inputs.enable-release }}
+      enable-docs: ${{ inputs.enable-docs }}
+      docs-mode: ${{ inputs.docs-mode }}
+      docs-source-dir: ${{ inputs.docs-source-dir }}
+      docs-path: ${{ inputs.docs-path }}
+      docs-base-path: ${{ inputs.docs-base-path }}
+      docs-mdd-version: ${{ inputs.docs-mdd-version }}
+      docs-site-build-command: ${{ inputs.docs-site-build-command }}
+      docs-site-output-dir: ${{ inputs.docs-site-output-dir }}
       enable-gitleaks: ${{ inputs.enable-gitleaks }}
       enable-codeql: ${{ inputs.enable-codeql }}
       codeql-languages: ${{ inputs.codeql-languages }}

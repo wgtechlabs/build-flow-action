@@ -3,6 +3,8 @@ name: Workflow tests
 on:
   pull_request:
     branches: [dev, main]
+  push:
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +17,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 tests/container-images.py
       - run: python3 tests/release-gates.py
+      - run: python3 tests/docs-fixture-e2e.py
       - run: node --test tests/package-auth.mjs
       - run: ./tests/workflow-contract.ps1
         shell: pwsh

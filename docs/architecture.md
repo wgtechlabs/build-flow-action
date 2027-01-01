@@ -19,6 +19,7 @@ It does **not** reimplement build, publish, or release logic. That logic lives i
 | [`wgtechlabs/release-build-flow-action`](https://github.com/wgtechlabs/release-build-flow-action) | Version bump, changelog, tag, GitHub Release | `6df9cb42c24c296d902150d051a0b6be4422cccc` | v1.8.0 |
 | [`wgtechlabs/package-build-flow-action`](https://github.com/wgtechlabs/package-build-flow-action) | Publish packages (npm, GitHub Packages) | `3c23b0d2145394419260291c959fdc174a9aa696` | v2.3.1 |
 | [`wgtechlabs/container-build-flow-action`](https://github.com/wgtechlabs/container-build-flow-action) | Build and publish containers (Docker Hub, GHCR) | `fb5c0662b33f7702bc1ccf85350689436989f606` | v1.9.0 |
+| [`wgtechlabs/docs-build-flow-action`](https://github.com/wgtechlabs/docs-build-flow-action) | Build MDD docs and publish/merge a GitHub Pages artifact | `6fbd33d0579a08ddedfddfed2da2843c75d659e2` | v0.2.1 |
 
 All three are pinned by exact commit SHA (with a trailing release-version comment) in the reusable workflows. Bumping a primitive means updating the SHA **and** re-running the parity audit described below.
 
@@ -73,6 +74,7 @@ The primary model is **reusable-workflow-first**. Consumers call the reusable wo
 - `app.yml` — full orchestration (CI gate, CodeQL, package, container, release).
 - `package.yml` — package-focused flow (CI gate, CodeQL, package, release).
 - `container.yml` — container-focused flow (CI gate, CodeQL, container, release).
+- `docs.yml` — optional docs build and main-only Pages deployment.
 - `ci.yml` — CI/validation only (lint, typecheck, test, build, Gitleaks).
 - `codeql.yml` — CodeQL security scan, called by the flows above.
 
@@ -88,6 +90,10 @@ Each flow runs the same staged model:
 4. **Finalize source.** The release primitive commits version/changelog updates, creates the tag, and exports the resulting commit SHA without publishing a GitHub Release.
 5. **Build and publish artifacts.** Main release candidates check out the finalized SHA and consume the immutable plan; dev, PR, manual, and human-published-release events keep their legacy artifact flow.
 6. **Publish release (last).** The release job requires every enabled artifact job to succeed and report complete publication. Packages must publish to every selected registry; planned monorepo results must also cover the exact planned package names and versions. The primitive's aggregate publication flag alone is insufficient. The release job publishes the existing tag without rerunning version, tag, package, or container creation.
+
+When `enable-docs: true`, the docs workflow runs after CI and CodeQL. It builds on eligible pull requests, pushes to `dev`/`main`, and trusted manual runs on the configured `dev` or `main` branch; deployment is limited to a `main` push or a trusted `workflow_dispatch` run whose ref is `main`. The workflow uses the permissions granted to the opt-in docs call, and targets the `github-pages` environment for deployment. Merge mode runs the consumer's landing-page build, checks that its configured output directory exists, uploads that artifact, then runs the pinned docs primitive, which replaces the run's `github-pages` artifact with the merged site. An absent artifact or a failed landing/docs build blocks deployment.
+
+Fork pull requests cannot safely grant the primitive `actions: write`, which it needs to upload or replace the Pages artifact. They use a separate read-only workflow-contract and merge-fixture validation job and never call the artifact-writing primitive. No write permissions are added to fork PR validation. Docs success gates package/container publication and release finalization only when docs are enabled. Existing release predicates still require package and/or container publishing, so docs-only runs do not create a package release.
 
 ## Branch and event model
 
@@ -121,6 +127,7 @@ Inheritance also passes any other caller-granted scope to package build scripts 
 - **package** — `npm-token` (`secrets.NPM_TOKEN`) is required only when npm is selected and `package-npm-auth-method: token`. OIDC mode forwards no npm publishing token; configure the calling repository/workflow as an npm trusted publisher allowed to run `npm publish`, grant `id-token: write`, and use GitHub-hosted runners. Build Flow installs Node 24.21.0 and npm 11.21.0 for npm OIDC; Bun can still build and pack. GitHub Packages uses the separate built-in `GITHUB_TOKEN`. A new npm package needs a one-time maintainer bootstrap before trust can be configured. The primitive can check out its own repo internally when no manifest is present, but release orchestration must explicitly check out the finalized commit before running it.
 - **container** — `dockerhub-username` / `dockerhub-token` for Docker Hub (default registry `both`). The container job **must** check out the finalized commit and **must** run `docker/setup-qemu-action` before the primitive, because the primitive builds the caller workspace and the default `release-platforms` is multi-arch (`linux/amd64,linux/arm64`). Its built-in revision metadata uses the triggering `github.sha`, so the orchestration overrides `org.opencontainers.image.revision` with the finalized SHA.
 - **release** — requires `actions/checkout` with `fetch-depth: 0` before it runs. Its tag creation is not idempotent, so it runs once in tag-only mode to finalize source; the later GitHub Release publication must not invoke the primitive again.
+- **docs** — enabled callers grant `actions: write`, `pages: write`, and `id-token: write` on the dedicated docs reusable-workflow call. The docs workflow does not request scopes in job-level maps, so docs-disabled existing callers are not forced to add Pages permissions. The build needs Actions artifact write and the Pages settings read; deployment needs Pages write and OIDC. Fork validation explicitly narrows to `contents: read` and never writes artifacts. This is the sole opt-in flow whose artifact is a Pages site; it never enables package or container release jobs.
 
 ### Must-have defaults preserved (do not override)
 
@@ -169,6 +176,7 @@ If a release is visible publicly, the required production artifacts must already
 - `.github/workflows/app.yml`
 - `.github/workflows/package.yml`
 - `.github/workflows/container.yml`
+- `.github/workflows/docs.yml`
 - `.github/workflows/codeql.yml`
 
 ### Usage examples
@@ -177,6 +185,8 @@ If a release is visible publicly, the required production artifacts must already
 - `examples/ci-only.yml`
 - `examples/package-only.yml`
 - `examples/container-only.yml`
+- `examples/docs-only.yml`
+- `examples/docs-existing-pages.yml`
 
 ## Design goals
 

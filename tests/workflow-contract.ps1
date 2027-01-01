@@ -80,8 +80,9 @@ foreach ($flow in $contracts.Keys) {
   $path = Join-Path $root ".github/workflows/$flow"
   $content = Get-Content -Raw $path
 
-  # Only the package job inherits caller permissions, allowing token callers to
-  # omit id-token while OIDC callers explicitly grant it. Other jobs stay scoped.
+  # Package inherits caller permissions for optional OIDC. Docs also inherits
+  # caller permissions so the wrapper can pass through opt-in Pages grants.
+  # Every other job stays scoped.
   if ($content -match '(?m)^permissions:') {
     throw "$flow must preserve caller permission grants for its package job"
   }
@@ -89,7 +90,8 @@ foreach ($flow in $contracts.Keys) {
   foreach ($match in [regex]::Matches($jobSection, '(?ms)^  ([a-z][a-z-]+):\r?\n(.*?)(?=^  [a-z][a-z-]+:|\z)')) {
     $jobName = $match.Groups[1].Value
     $hasPermissions = $match.Groups[2].Value -match '(?m)^    permissions:'
-    if ($hasPermissions -eq ($jobName -eq 'package')) {
+    $inheritsCallerPermissions = $jobName -in @('package', 'docs')
+    if ($hasPermissions -eq $inheritsCallerPermissions) {
       throw "$flow job $jobName has an unexpected permission inheritance policy"
     }
   }
@@ -180,19 +182,19 @@ foreach ($flow in $contracts.Keys) {
 
 $wrapper = Get-Content -Raw (Join-Path $root '.github/workflows/container.yml')
 foreach ($required in @(
-  'uses: wgtechlabs/build-flow-action/.github/workflows/app.yml@v1',
+  'uses: ./.github/workflows/app.yml',
   'secrets: inherit',
   'enable-container: true',
-  'value: ${{ jobs.container-flow.outputs.container-artifact-published }}',
-  'contents: write',
-  'packages: write',
-  'pull-requests: write',
-  'security-events: write',
-  'actions: read'
+  'value: ${{ jobs.container-flow.outputs.container-artifact-published }}'
 )) {
   if ($wrapper -notmatch [regex]::Escape($required)) {
     throw "container.yml must delegate orchestration to app.yml with $required"
   }
+}
+
+$containerJobs = ($wrapper -split '(?m)^jobs:\r?$', 2)[1]
+if ($containerJobs -match '(?m)^    permissions:') {
+  throw 'container.yml must inherit the caller permissions so opt-in docs permissions can pass through'
 }
 
 foreach ($forbidden in @('concurrency:', 'wgtechlabs/release-build-flow-action@', 'wgtechlabs/container-build-flow-action@')) {

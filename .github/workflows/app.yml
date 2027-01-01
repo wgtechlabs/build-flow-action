@@ -13,6 +13,46 @@ on:
         required: false
         type: boolean
         default: false
+      enable-docs:
+        description: Enable docs build, validation, and main-branch Pages deployment
+        required: false
+        type: boolean
+        default: false
+      docs-mode:
+        description: Docs Pages mode (standalone, merge, or auto)
+        required: false
+        type: string
+        default: auto
+      docs-source-dir:
+        description: MDD source directory
+        required: false
+        type: string
+        default: mdd
+      docs-path:
+        description: Path where docs are published in merge mode
+        required: false
+        type: string
+        default: docs
+      docs-base-path:
+        description: Optional public docs URL prefix
+        required: false
+        type: string
+        default: ''
+      docs-mdd-version:
+        description: MDD image version
+        required: false
+        type: string
+        default: '0.3.3'
+      docs-site-build-command:
+        description: Command to build the existing Pages site before merge mode
+        required: false
+        type: string
+        default: ''
+      docs-site-output-dir:
+        description: Existing Pages site output directory for merge mode
+        required: false
+        type: string
+        default: site
       enable-release:
         description: Enable release finalization orchestration
         required: false
@@ -909,6 +949,22 @@ jobs:
       install-command: ${{ inputs.ci-install-command }}
       build-command: ${{ inputs.ci-build-command }}
 
+  docs:
+    name: Docs build and deployment
+    if: ${{ !cancelled() && inputs.enable-docs && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) }}
+    needs: [context, ci-gate, codeql]
+    uses: ./.github/workflows/docs.yml
+    with:
+      docs-mode: ${{ inputs.docs-mode }}
+      docs-source-dir: ${{ inputs.docs-source-dir }}
+      docs-path: ${{ inputs.docs-path }}
+      docs-base-path: ${{ inputs.docs-base-path }}
+      docs-mdd-version: ${{ inputs.docs-mdd-version }}
+      docs-site-build-command: ${{ inputs.docs-site-build-command }}
+      docs-site-output-dir: ${{ inputs.docs-site-output-dir }}
+      main-branch: ${{ inputs.main-branch }}
+      dev-branch: ${{ inputs.dev-branch }}
+
   version-plan:
     name: Plan release version
     if: ${{ needs.context.outputs.is-main == 'true' && needs.ci-gate.result == 'success' }}
@@ -978,9 +1034,9 @@ jobs:
 
   package:
     name: Package flow
-    if: ${{ !cancelled() && inputs.enable-package && needs.context.outputs.allow-artifact-publish == 'true' && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) && (needs.context.outputs.is-main != 'true' || inputs.release-dry-run || (needs.source-finalize.result == 'success' && needs.version-plan.outputs.planned-version-bump-type != 'none')) }}
+    if: ${{ !cancelled() && inputs.enable-package && needs.context.outputs.allow-artifact-publish == 'true' && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) && (needs.context.outputs.is-main != 'true' || inputs.release-dry-run || (needs.source-finalize.result == 'success' && needs.version-plan.outputs.planned-version-bump-type != 'none')) && (!inputs.enable-docs || needs.docs.result == 'success') }}
     runs-on: ubuntu-latest
-    needs: [context, ci-gate, version-plan, source-finalize, codeql]
+    needs: [context, ci-gate, version-plan, source-finalize, codeql, docs]
     # Inherit the caller grant; an explicit map would strip optional OIDC.
     outputs:
       artifact-published: ${{ steps.package.outputs.artifact-published || 'false' }}
@@ -1111,13 +1167,13 @@ jobs:
 
   container:
     name: Container flow
-    if: ${{ !cancelled() && inputs.enable-container && needs.context.outputs.allow-artifact-publish == 'true' && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) && (needs.context.outputs.is-main != 'true' || inputs.release-dry-run || (needs.source-finalize.result == 'success' && needs.version-plan.outputs.planned-version-bump-type != 'none')) }}
+    if: ${{ !cancelled() && inputs.enable-container && needs.context.outputs.allow-artifact-publish == 'true' && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) && (needs.context.outputs.is-main != 'true' || inputs.release-dry-run || (needs.source-finalize.result == 'success' && needs.version-plan.outputs.planned-version-bump-type != 'none')) && (!inputs.enable-docs || needs.docs.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
         image: ${{ fromJSON(needs.context.outputs.container-images) }}
     runs-on: ubuntu-latest
-    needs: [context, ci-gate, version-plan, source-finalize, codeql]
+    needs: [context, ci-gate, version-plan, source-finalize, codeql, docs]
     permissions:
       contents: write
       packages: write
@@ -1252,10 +1308,10 @@ jobs:
   source-finalize:
     name: Finalize release source and tag
     runs-on: ubuntu-latest
-    needs: [context, ci-gate, version-plan, codeql]
+    needs: [context, ci-gate, version-plan, codeql, docs]
     permissions:
       contents: write
-    if: ${{ !cancelled() && !inputs.release-dry-run && ((inputs.enable-package && inputs.package-publish-enabled) || (inputs.enable-container && inputs.container-push-enabled)) && needs.context.outputs.allow-release-finalize == 'true' && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) && needs.version-plan.result == 'success' && needs.version-plan.outputs.planned-version-bump-type != 'none' }}
+    if: ${{ !cancelled() && !inputs.release-dry-run && ((inputs.enable-package && inputs.package-publish-enabled) || (inputs.enable-container && inputs.container-push-enabled)) && needs.context.outputs.allow-release-finalize == 'true' && needs.ci-gate.result == 'success' && (needs.codeql.result == 'success' || (needs.codeql.result == 'skipped' && (!inputs.enable-codeql || needs.ci-gate.outputs.resolved-codeql-languages == ''))) && needs.version-plan.result == 'success' && needs.version-plan.outputs.planned-version-bump-type != 'none' && (!inputs.enable-docs || needs.docs.result == 'success') }}
     outputs:
       finalized-sha: ${{ steps.source.outputs.finalized-sha }}
       changelog-entry: ${{ steps.release.outputs.changelog-entry }}
@@ -1338,9 +1394,9 @@ jobs:
 
   release:
     name: Release publish (last)
-    if: ${{ !cancelled() && inputs.release-create && !inputs.release-tag-only && needs.context.outputs.allow-release-finalize == 'true' && needs.source-finalize.result == 'success' && (!inputs.enable-package || (needs.package.result == 'success' && needs.package.outputs.all-selected-registries-published == 'true')) && (!inputs.enable-container || (needs.container.result == 'success' && needs.container.outputs.artifact-published == 'true')) && (inputs.enable-package || inputs.enable-container) }}
+    if: ${{ !cancelled() && inputs.release-create && !inputs.release-tag-only && needs.context.outputs.allow-release-finalize == 'true' && needs.source-finalize.result == 'success' && (!inputs.enable-package || (needs.package.result == 'success' && needs.package.outputs.all-selected-registries-published == 'true')) && (!inputs.enable-container || (needs.container.result == 'success' && needs.container.outputs.artifact-published == 'true')) && (inputs.enable-package || inputs.enable-container) && (!inputs.enable-docs || needs.docs.result == 'success') }}
     runs-on: ubuntu-latest
-    needs: [context, version-plan, source-finalize, package, container, artifact-summary]
+    needs: [context, version-plan, source-finalize, package, container, artifact-summary, docs]
     permissions:
       contents: write
     steps:

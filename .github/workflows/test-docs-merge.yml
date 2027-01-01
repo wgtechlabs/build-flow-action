@@ -1,0 +1,36 @@
+name: Docs merge integration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/docs-orchestration') }}
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+      security-events: write
+      actions: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/app.yml
+    with:
+      enable-package: false
+      enable-container: false
+      enable-release: false
+      enable-docs: true
+      docs-source-dir: tests/fixtures/mdd
+      enable-gitleaks: false
+      enable-codeql: false
+      ci-profile: custom
+      ci-test-command: python3 tests/docs-fixture-e2e.py
+      docs-mode: merge
+      dev-branch: feature/docs-orchestration
+      docs-path: docs-e2e
+      docs-base-path: /build-flow-action/docs-e2e/
+      docs-site-build-command: mkdir -p site/assets && printf 'fixture landing\n' > site/index.html && printf 'fixture asset\n' > site/assets/site.css
+      docs-site-output-dir: site
