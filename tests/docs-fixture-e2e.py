@@ -98,23 +98,29 @@ class DocsOrchestration(unittest.TestCase):
 
     def test_actions_fixture_calls_the_orchestration_entrypoint_in_both_modes(self):
         workflow_tests = (ROOT / ".github/workflows/test.yml").read_text()
-        for job_name, mode in (("docs-standalone", "standalone"), ("docs-merge", "merge")):
-            with self.subTest(job=job_name):
-                section = job_section(workflow_tests, job_name)
+        for file_name, workflow_name, mode in (
+            ("test-docs-standalone.yml", "Docs standalone integration", "standalone"),
+            ("test-docs-merge.yml", "Docs merge integration", "merge"),
+        ):
+            with self.subTest(job=file_name):
+                fixture = (ROOT / ".github/workflows" / file_name).read_text()
+                section = job_section(fixture, "docs")
+                self.assertIn(f"name: {workflow_name}", fixture)
                 self.assertIn("uses: ./.github/workflows/app.yml", section)
                 self.assertIn("enable-docs: true", section)
                 self.assertIn(f"docs-mode: {mode}", section)
                 self.assertIn("tests/fixtures/mdd", section)
+                for scope in ("contents: write", "packages: write", "pull-requests: write",
+                              "security-events: write", "actions: write", "pages: write", "id-token: write"):
+                    self.assertIn(scope, section)
         disabled = job_section(workflow_tests, "docs-disabled-backcompat")
         self.assertIn("enable-docs: false", disabled)
-        self.assertIn("contents: read", disabled)
+        for baseline in ("contents: write", "packages: write", "pull-requests: write",
+                         "security-events: write", "actions: read"):
+            self.assertIn(baseline, disabled)
         self.assertNotIn("pages: write", disabled)
         self.assertNotIn("id-token: write", disabled)
-        for mode in ("docs-standalone", "docs-merge"):
-            section = job_section(workflow_tests, mode)
-            self.assertIn("actions: write", section)
-            self.assertIn("pages: write", section)
-            self.assertIn("id-token: write", section)
+        self.assertNotIn("actions: write", disabled)
 
     def test_fork_validation_has_read_only_permission_and_no_deploy_path(self):
         fork = job_section(DOCS, "fork-validation")

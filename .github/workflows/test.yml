@@ -26,61 +26,17 @@ jobs:
     name: Docs disabled caller compatibility
     needs: contracts
     permissions:
-      contents: read
+      contents: write
+      packages: write
+      pull-requests: write
+      security-events: write
+      actions: read
     uses: ./.github/workflows/app.yml
     with:
       enable-package: false
       enable-container: false
       enable-release: false
       enable-docs: false
-      enable-gitleaks: false
-      enable-codeql: false
-      ci-profile: custom
-      ci-test-command: python3 tests/docs-fixture-e2e.py
-
-  docs-standalone:
-    name: Orchestrated standalone docs fixture
-    needs: contracts
-    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
-    permissions:
-      contents: read
-      actions: write
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/app.yml
-    with:
-      enable-package: false
-      enable-container: false
-      enable-release: false
-      enable-docs: true
-      docs-mode: standalone
-      docs-source-dir: tests/fixtures/mdd
-      enable-gitleaks: false
-      enable-codeql: false
-      ci-profile: custom
-      ci-test-command: python3 tests/docs-fixture-e2e.py
-
-  docs-merge:
-    name: Orchestrated Pages merge fixture
-    needs: contracts
-    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
-    permissions:
-      contents: read
-      actions: write
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/app.yml
-    with:
-      enable-package: false
-      enable-container: false
-      enable-release: false
-      enable-docs: true
-      docs-mode: merge
-      docs-source-dir: tests/fixtures/mdd
-      docs-path: docs-e2e
-      docs-base-path: /build-flow-action/docs-e2e/
-      docs-site-build-command: mkdir -p site/assets && printf 'fixture landing\n' > site/index.html && printf 'fixture asset\n' > site/assets/site.css
-      docs-site-output-dir: site
       enable-gitleaks: false
       enable-codeql: false
       ci-profile: custom
