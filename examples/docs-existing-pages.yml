@@ -1,0 +1,31 @@
+name: Site and docs
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-flow:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      actions: write
+    uses: wgtechlabs/build-flow-action/.github/workflows/app.yml@v1
+    with:
+      enable-package: false
+      enable-container: false
+      enable-release: false
+      enable-docs: true
+      docs-mode: merge
+      docs-source-dir: mdd
+      docs-path: docs
+      docs-base-path: /repository/docs/
+      docs-site-build-command: npm ci && npm run build:pages
+      docs-site-output-dir: site

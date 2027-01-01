@@ -9,7 +9,7 @@ One workflow. Full CI, security, packaging, containers, and releases — safe by
 
 ## ✨ Features
 
-Build Flow replaces manually wired workflows for CI, security scanning, package publishing, container builds, and releases. This avoids duplicated workflow boilerplate, inconsistent security gates, releases published before their artifacts, and GitHub Releases with missing production artifacts.
+Build Flow replaces manually wired workflows for CI, security scanning, package publishing, container builds, documentation sites, and releases. This avoids duplicated workflow boilerplate, inconsistent security gates, releases published before their artifacts, and GitHub Releases with missing production artifacts.
 
 Its core rule is **build and validate first, release last**.
 
@@ -41,6 +41,7 @@ When you call `app.yml`, Build Flow runs this dependency graph:
   ├── 5b. Container Publishing → all images consume the planned tag and finalized source
    └── 6. Release Publication  → creates GitHub Release LAST after every enabled artifact publishes
    CodeQL (after CI)     → required before source finalization or artifact publication
+   Docs (after CI + CodeQL) → validates opted-in docs; deploys Pages only from main push/manual runs
 ```
 
 Default behavior (zero-config): CI + security on main. Enable a package or container flow to publish artifacts and finalize a release. When enabled (or when using `package.yml` / `container.yml` directly), artifact publishing defaults to allowed on main, dev, PR, manual, and published release events unless you set a `publish-*-artifacts` input to `false`.
@@ -53,6 +54,7 @@ Key behaviors:
 - **Smart check visibility** — only relevant checks appear on your PRs (no skipped noise)
 - **Matrix validation** — test across multiple runtime versions automatically
 - **Ecosystem caching** — dependency caching for npm, pip, Go modules
+- **Optional Pages docs** — build MDD docs standalone or merge them into an existing site
 
 ### Security
 
@@ -125,6 +127,36 @@ jobs:
       ci-profile: auto
 ```
 
+### Docs Only
+
+Enable docs explicitly. Standalone mode publishes the generated docs as the whole Pages site. Pull requests, dev pushes, and manual runs on the configured dev branch validate docs but never deploy. Main pushes and trusted manual runs on main deploy through the `github-pages` environment.
+
+```yaml
+jobs:
+  build-flow:
+    permissions:
+      contents: read
+      actions: write
+      pages: write
+      id-token: write
+    uses: wgtechlabs/build-flow-action/.github/workflows/app.yml@v1
+    with:
+      enable-package: false
+      enable-container: false
+      enable-release: false
+      enable-docs: true
+      docs-mode: standalone
+      docs-source-dir: mdd
+```
+
+See [docs-only](examples/docs-only.yml) and [existing Pages merge](examples/docs-existing-pages.yml) examples. For merge mode, set `docs-site-build-command` and `docs-site-output-dir`; Build Flow validates the output directory, uploads it first, then lets the docs primitive replace the artifact with the merged site. A missing or failed landing build fails the job before deployment.
+
+Set repository **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The main deployment job uses the `github-pages` environment; configure required reviewers there if deployment approval is needed.
+
+Only callers that set `enable-docs: true` need to grant `actions: write`, `pages: write`, and `id-token: write` on the reusable workflow call. `pages: write` covers the primitive's Pages settings read. Keep those grants on a dedicated docs workflow call, as in the examples; existing callers with docs disabled need no new scopes.
+
+Fork pull requests use a read-only validation route because the docs primitive must write the Pages artifact to merge or publish. The fork route runs workflow contract and merge-fixture checks without `actions: write`, `pages: write`, or an OIDC token. No fork PR can deploy.
+
 ### Multiple Images, One Release
 
 Set `container-images` to build distinct images with the same planned version and finalized source commit. Build Flow publishes one GitHub release only after every configured image publishes successfully. This does not require monorepo mode.
@@ -151,6 +183,7 @@ Both images use the shared Dockerfile and build context; the Dockerfile must use
 | `ci.yml` | CI and security validation only (no publishing) |
 | `package.yml` | CI + package publishing + release |
 | `container.yml` | CI + container publishing + release |
+| `docs.yml` | Docs validation and main-only GitHub Pages deployment (called internally) |
 | `codeql.yml` | Standalone CodeQL security scanning (called internally) |
 
 `container.yml` delegates to `app.yml` with container publishing enabled. Its existing inputs and `artifact-published` output remain available; it also accepts `container-images` and shared Dockerfile, context, build argument, platform, and push settings. Use `app.yml` for the full primitive configuration, including custom container security options.
@@ -238,8 +271,23 @@ Source of truth: `.github/workflows/app.yml` (`on.workflow_call.inputs`).
 | `enable-package` | `false` | Enable package flow orchestration |
 | `enable-container` | `false` | Enable container flow orchestration |
 | `enable-release` | `true` | Enable release finalization orchestration |
+| `enable-docs` | `false` | Enable MDD docs validation and main-only Pages deployment |
 | `enable-gitleaks` | `true` | Enable Gitleaks gate |
 | `enable-codeql` | `true` | Enable CodeQL gate |
+
+### Docs inputs
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `docs-mode` | `auto` | Primitive mode: `standalone`, `merge`, or `auto`; existing Pages sites fail closed if merge input is missing |
+| `docs-source-dir` | `mdd` | MDD source directory in the checked-out repository |
+| `docs-path` | `docs` | Subpath receiving docs in merge mode |
+| `docs-base-path` | `""` | Optional public URL prefix passed to MDD |
+| `docs-mdd-version` | `0.3.3` | Version of the `wgtechlabs/mdd` image |
+| `docs-site-build-command` | `""` | Landing-site build command required by merge mode |
+| `docs-site-output-dir` | `site` | Existing site output directory uploaded before merge |
+
+Docs build and deployment depend on successful CI and CodeQL gates. Enabling docs adds a docs success gate to artifact publication and release finalization, but does not enable package/container publishing or create a release by itself. With docs disabled, existing behavior is unchanged.
 
 ### CI configuration
 
